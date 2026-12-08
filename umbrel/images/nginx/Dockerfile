@@ -6,7 +6,7 @@
 # exports.sh, torrc and hooks/ into an installed app on update -- anything
 # bind-mounted from the package directory would stay frozen at whatever the
 # user first installed.
-FROM nginx:1.29.4-alpine
+FROM nginx:1.31.9-alpine
 
 # Config. The per-network site config is selected at start time by the
 # entrypoint, so one image serves mainnet and testnet.

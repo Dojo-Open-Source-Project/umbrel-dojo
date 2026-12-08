@@ -28,6 +28,27 @@ The service definitions come from `umbrel/dojo/docker-compose.yml` verbatim, via
 umbrelOS itself supplies is added: injected container names, a regtest bitcoind
 standing in for the Bitcoin Node app, and published ports.
 
+## Testing unreleased images
+
+The script runs whatever images the package pins. To test a release before it is tagged, build
+the images locally and point a copy of the package at them:
+
+```sh
+./umbrel/scripts/prepare-build.sh
+set -a; . docker/my-dojo/.env; set +a
+docker build -f docker/my-dojo/node/Dockerfile --build-arg TOR_LINUX_GID=$TOR_LINUX_GID -t dojo-nodejs:test .
+docker build -f docker/my-dojo/mysql/Dockerfile -t dojo-db:test .
+docker build -t dojo-nginx:test umbrel/images/nginx
+docker build -t dojo-widget:test umbrel/images/widget
+
+cp -r umbrel/dojo /tmp/dojo-test     # or ../umbrel-apps/dojo, to test the official package
+sed -i -E 's#image: ghcr.io/dojo-open-source-project/dojo-(nodejs|db|nginx|widget):[^ ]*#image: dojo-\1:test#' \
+  /tmp/dojo-test/docker-compose.yml
+PACKAGE_DIR=/tmp/dojo-test ./umbrel/testing/smoke-test.sh
+```
+
+Soroban keeps its pinned image here: it compiles Tor from source and rarely changes.
+
 ## Connect page tests
 
 ```sh

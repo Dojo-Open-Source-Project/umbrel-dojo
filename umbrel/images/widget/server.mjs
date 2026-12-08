@@ -1,12 +1,12 @@
 /*
  * Umbrel home-screen widget: next-block fee estimates.
  *
- * Dojo already runs the nextblock estimator. estimator/index.js constructs
- * @dojo-tools/next-block-estimator -- the algorithm behind nextblock.is,
- * formerly @samouraiwallet/one-dollar-fee-estimator -- against bitcoind's RPC
- * and pushes each update over pm2 IPC to lib/bitcoind-rpc/fees.js, which
- * accounts/fees-rest-api.js serves at GET /fees/estimator. Nothing in the app
- * read it until this.
+ * Dojo already runs the nextblock estimator. lib/bitcoind-rpc/fees.ts
+ * constructs @dojo-tools/next-block-estimator -- the algorithm behind
+ * nextblock.is, formerly @samouraiwallet/one-dollar-fee-estimator -- against
+ * bitcoind's RPC, in a worker thread of the Accounts process (until 1.30 it was
+ * a separate pm2 app), and accounts/fees-rest-api.ts serves it at
+ * GET /fees/estimator. Nothing in the app read it until this.
  *
  * All this process does is reshape that into the JSON umbrelOS's widget system
  * expects. It exists as its own container rather than as a loop inside nginx
@@ -29,7 +29,7 @@ const PORT = Number(process.env.WIDGET_PORT || 3000);
 
 const BASE = `http://${NODE_HOST}:${NODE_PORT}`;
 
-// Dojo's estimator recomputes every 20s (estimator/index.js, refresh: 20), so
+// Dojo's estimator recomputes every 20s (lib/bitcoind-rpc/fees.ts, refresh: 20), so
 // asking it more often than this buys nothing. It decouples our poll rate from
 // umbreld's: the manifest asks every 30s, but nothing stops a second widget
 // instance or a manual curl.

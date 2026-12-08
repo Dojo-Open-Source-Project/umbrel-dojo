@@ -62,7 +62,10 @@ jobs:
               version="${DOJO_NODEJS_VERSION_TAG}"
               dockerfile="./docker/my-dojo/node/Dockerfile"
               context="."
-              build_args="TOR_LINUX_GID=${TOR_LINUX_GID}"
+              # Since 1.30 the Maintenance Tool has its API prefix compiled in
+              # from COMMON_BTC_NETWORK. Built once, for mainnet; the testnet
+              # nginx config routes /v2 too (see UMBREL.md, section 7).
+              build_args=$'TOR_LINUX_GID='"${TOR_LINUX_GID}"$'\nCOMMON_BTC_NETWORK=mainnet'
               ;;
             db)
               repository="dojo-db"

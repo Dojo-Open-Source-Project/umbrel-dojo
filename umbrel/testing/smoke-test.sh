@@ -33,6 +33,7 @@ PACKAGE_DIR="${PACKAGE_DIR:-${REPO_ROOT}/umbrel/dojo}"
 APP_ID="$(sed -n 's/^id: *//p' "${PACKAGE_DIR}/umbrel-app.yml" | head -1)"
 PROXY_PORT="$(sed -n 's/^port: *//p' "${PACKAGE_DIR}/umbrel-app.yml" | head -1)"
 API_PORT="$(sed -n 's/.*APP_DOJO_API_PORT="\([0-9]*\)".*/\1/p' "${PACKAGE_DIR}/exports.sh" | head -1)"
+DOJO_VERSION="$(sed -n 's/^ *DOJO_VERSION_TAG: *//p' "${PACKAGE_DIR}/docker-compose.yml" | head -1)"
 NGINX_IP="$(sed -n 's/.*APP_DOJO_NGINX_IP="\([0-9.]*\)".*/\1/p' "${PACKAGE_DIR}/exports.sh" | head -1)"
 
 CONNECT_URL="http://127.0.0.1:${PROXY_PORT}"
@@ -175,13 +176,16 @@ step "Dojo API (published on ${API_URL})"
 check "nginx answers on the API port" \
 	sh -c "curl -sf '${API_URL}/nonexistent' | grep -q '\"status\":\"ok\"'"
 check "Maintenance Tool loads at /admin/ (proxied to Dojo)" curl -sf "${API_URL}/admin/"
-check "network-specific admin config is served" \
-	sh -c "curl -sf '${API_URL}/admin/conf/index.js' | grep -q adminTool"
+# Since 1.30 the tool is a React build; check the bundle its page references is
+# served too, not just the HTML shell.
+admin_js="$(curl -sf "${API_URL}/admin/" 2>/dev/null | grep -o '/admin/assets/[^"]*\.js' | head -1 || true)"
+check "Maintenance Tool's script bundle is served" \
+	sh -c "[ -n '${admin_js}' ] && curl -sf '${API_URL}${admin_js}' > /dev/null"
 
 step "Connect UI (published on ${CONNECT_URL})"
 check "page loads" curl -sf "${CONNECT_URL}/"
 check "conf.js rendered from the template" \
-	sh -c "curl -sf '${CONNECT_URL}/js/conf.js' | grep -q 'dojoVersion: \"1.29.3\"'"
+	sh -c "curl -sf '${CONNECT_URL}/js/conf.js' | grep -q 'dojoVersion: \"${DOJO_VERSION}\"'"
 check "admin key reached the page" \
 	sh -c "curl -sf '${CONNECT_URL}/js/conf.js' | grep -q '${ADMIN_KEY}'"
 
@@ -192,8 +196,8 @@ token="$(curl -sf -X POST "${CONNECT_URL}/v2/auth/login" \
 if [ -n "${token}" ]; then ok "admin key exchanges for a JWT"; else bad "admin key exchanges for a JWT"; fi
 
 if [ -n "${token}" ]; then
-	check "pairing payload reports version 1.29.3" \
-		sh -c "curl -sf -H 'Authorization: Bearer ${token}' '${CONNECT_URL}/v2/support/pairing' | grep -q '\"version\": *\"1.29.3\"'"
+	check "pairing payload reports version ${DOJO_VERSION}" \
+		sh -c "curl -sf -H 'Authorization: Bearer ${token}' '${CONNECT_URL}/v2/support/pairing' | grep -q '\"version\": *\"${DOJO_VERSION}\"'"
 	check "status endpoint returns JSON" \
 		sh -c "curl -sf -H 'Authorization: Bearer ${token}' '${CONNECT_URL}/v2/status/' | grep -q uptime"
 fi
@@ -241,12 +245,13 @@ step "Widget endpoint (published on ${WIDGET_URL})"
 # what would actually break on a device -- is that the envelope umbreld parses
 # is well formed and that the not-ready state says so instead of inventing a
 # number.
-check "serves the four-stats envelope" \
-	sh -c "curl -sf '${WIDGET_URL}/widgets/fees' | grep -q '\"type\":\"four-stats\"'"
-check "reports four stats" \
-	sh -c "test \"\$(curl -sf '${WIDGET_URL}/widgets/fees' | grep -o 'sat/vB\\|starting' | wc -l)\" = 4"
+widget_json="$(curl -sf "${WIDGET_URL}/widgets/fees" 2>/dev/null || true)"
+widget_py() { printf '%s' "${widget_json}" | python3 -c "import json,sys; b=json.load(sys.stdin); sys.exit(0 if ($1) else 1)"; }
+check "serves the three-stats envelope" widget_py 'b["type"] == "three-stats"'
+check "reports three stats, one per level" \
+	widget_py '[i["subtext"] for i in b["items"]] == ["Low 10%", "Med 50%", "High 99%"]'
 check "says it does not know rather than guessing a feerate" \
-	sh -c "curl -sf '${WIDGET_URL}/widgets/fees' | grep -q '\"subtext\":\"starting\"'"
+	widget_py 'all(i["text"] == "—" for i in b["items"])'
 check "exposes nothing but the widget endpoint" \
 	sh -c "test \"\$(curl -s -o /dev/null -w '%{http_code}' '${WIDGET_URL}/')\" = 404"
 

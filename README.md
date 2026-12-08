@@ -5,7 +5,7 @@ the private backing server maintained by the Dojo Open Source Project.
 
 This repository holds two things:
 
-1. **Upstream Dojo, vendored at a pinned tag** (currently `v1.29.3`), so the container images can be
+1. **Upstream Dojo, vendored at a pinned tag** (currently `v1.30.0`), so the container images can be
    built from a tree anyone can diff against upstream. See [UMBREL.md](./UMBREL.md) for every delta
    and how to bump to a new upstream version.
 2. **The Umbrel app package** in [`umbrel/dojo/`](./umbrel/dojo), ready to drop into
@@ -41,8 +41,8 @@ Release tags are `v<dojo version>-umbrel<n>` — the upstream Dojo version, then
 Bump `n` for a packaging-only change; the Dojo version follows upstream.
 
 ```sh
-git tag v1.29.3-umbrel1
-git push origin v1.29.3-umbrel1
+git tag v1.30.0-umbrel1
+git push origin v1.30.0-umbrel1
 ```
 
 The **Build images** workflow then builds each architecture on a native runner, pushes by digest, and
@@ -55,24 +55,58 @@ ghcr.io/dojo-open-source-project/dojo-db:1.7.0-umbrel1@sha256:...
 
 Then, in order:
 
-1. **Pin all five** references in `umbrel/dojo/docker-compose.yml`. Use the index (manifest-list)
-   digest, never a per-architecture one: Umbrel's linter rejects those. Resolving each tag from the
-   registry is the stronger check, since it shows what the tag really points at:
+1. **Pin all five** references in `umbrel/dojo/docker-compose.yml`:
 
    ```sh
-   docker buildx imagetools inspect ghcr.io/dojo-open-source-project/dojo-db:1.7.0-umbrel1
+   ./umbrel/scripts/pin-images.sh v1.30.0-umbrel1 umbrel/dojo/docker-compose.yml
    ```
 
-   Both `linux/amd64` and `linux/arm64` must be listed, and each package must be public in the
-   repository's package settings, because Umbrel pulls without credentials.
-2. **Bump `version:` in `umbrel/dojo/umbrel-app.yml`** (`1.29.3-patch.N`) and write `releaseNotes:`.
+   It resolves each tag from the registry anonymously and pins the index (manifest-list) digest,
+   never a per-architecture one, because Umbrel's linter rejects those. It also refuses an image
+   that does not list both `linux/amd64` and `linux/arm64`. If it cannot resolve a tag, check that
+   the package is public in the repository's package settings, because Umbrel pulls without
+   credentials.
+2. **Bump `version:` in `umbrel/dojo/umbrel-app.yml`** (`1.30.0` for a new Dojo version, then
+   `1.30.0-patch.N` for packaging-only releases) and write `releaseNotes:`.
    umbrelOS decides whether an update exists by comparing the version string alone. A new image digest
    without a new version never reaches an installed app. The linter refuses a version bump with blank
    notes.
 3. **Lint with `--check-images`** (below), which pulls every digest anonymously.
-4. **Regenerate the community store** with `umbrel/scripts/make-community-store.py <your store clone>`,
+4. **Update the official app** (next section).
+5. **Regenerate the community store** with `umbrel/scripts/make-community-store.py <your store clone>`,
    check that `git diff --stat` lists the compose file and the manifest, and push it. See
    [`umbrel/store/README.md`](./umbrel/store/README.md).
+
+## Updating the official app
+
+The app in the Umbrel App Store is the `dojo/` folder of
+[getumbrel/umbrel-apps](https://github.com/getumbrel/umbrel-apps). umbrelOS devices sync that
+repository and offer an update whenever `version:` there differs from what is installed. Every
+release reaches users the same way the first one did: as a pull request to that repository, which
+Umbrel reviews and merges.
+
+**Their `dojo/` is not a copy of `umbrel/dojo/`.** Umbrel reworked the package while reviewing the
+submission (PR 6177). It uses a different app port, API port and nginx IP, gets the hidden-service
+hostname through `hooks/pre-start` copying it into `data/tor`, adds a `storage:` block, has its own
+description and migration notes, and drops the chain-parking hook. Never copy this repository's
+package over theirs. Make the same release edits to their files:
+
+```sh
+git clone https://github.com/<you>/umbrel-apps && cd umbrel-apps
+git checkout -b dojo-1.30.0
+../umbrel-dojo/umbrel/scripts/pin-images.sh v1.30.0-umbrel1 dojo/docker-compose.yml
+# then by hand: version and releaseNotes in dojo/umbrel-app.yml, and any
+# environment change the release brings (compare with umbrel/dojo/docker-compose.yml)
+npm install && npm run lint:apps -- dojo --check-images
+```
+
+Open the pull request against `getumbrel/umbrel-apps`. Keep it to `dojo/`, and title it after the
+version (for example "Dojo v1.30.0"). Users see the release notes in the update prompt.
+
+Before an update, test their package rather than ours with locally built images, as described in
+[`umbrel/testing/README.md`](./umbrel/testing/README.md) (`PACKAGE_DIR=../umbrel-apps/dojo`).
+`smoke-test.sh` does not run `hooks/pre-start`, which is the part of their package that differs
+most from ours, so check that by reading it.
 
 > Native `ubuntu-24.04-arm` runners are free for public repositories. On a private repository the arm64
 > matrix leg will not schedule; fall back to `docker/setup-qemu-action` and a single `platforms:
