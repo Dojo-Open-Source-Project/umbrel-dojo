@@ -36,9 +36,15 @@ APP_ID = f"{STORE_ID}-dojo"
 
 # The official package's ports and static IP are absolute, so a device with both
 # this and the official `dojo` app installed would collide. Move ours.
-PORT_PROXY = ("3023", "3025")
-PORT_API = ('APP_DOJO_API_PORT="3024"', 'APP_DOJO_API_PORT="3026"')
-NGINX_IP = ('APP_DOJO_NGINX_IP="10.21.21.31"', 'APP_DOJO_NGINX_IP="10.21.21.32"')
+#
+# Pick values no app in getumbrel/umbrel-apps claims, and check again before
+# changing them: the first choices (3025, 3026, 10.21.21.32) were free once and
+# later collided with Buzz, umbreld itself (which listens on 127.0.0.1:3026)
+# and Namecoin ElectrumX. A collision on the API port leaves nginx stuck in
+# Created and the whole app failing to start.
+PORT_PROXY = ("3023", "3036")
+PORT_API = ('APP_DOJO_API_PORT="3024"', 'APP_DOJO_API_PORT="3037"')
+NGINX_IP = ('APP_DOJO_NGINX_IP="10.21.21.31"', 'APP_DOJO_NGINX_IP="10.21.21.35"')
 
 # The repository this store is published from. Override with STORE_REPO_SLUG if
 # you fork it somewhere else; both URLs below derive from it.
@@ -126,7 +132,27 @@ def transform_manifest(text):
     # store repo itself is the honest answer.
     text = re.sub(r"^# TODO:.*\n", "", text, flags=re.MULTILINE)
     text = re.sub(r"^submission: .*$", f"submission: {STORE_REPO}", text, flags=re.MULTILINE)
-    return text
+    return transform_release_notes(text)
+
+
+# Prepended to the release notes, for changes that only concern the community
+# app. Set to "" once it no longer applies.
+COMMUNITY_NOTE = (
+    "This community version moves Dojo to new ports, because its old ones now "
+    "clash with umbrelOS itself and with other apps, which stopped Dojo from "
+    "starting. Its page is now on port 3036, and the Dojo API for wallets on your "
+    "local network on port 3037. A wallet paired over your local network has to "
+    "be paired again. Wallets paired over Tor keep working."
+)
+
+
+def transform_release_notes(text):
+    if not COMMUNITY_NOTE:
+        return text
+    return replace_once(
+        text, "releaseNotes: >-\n", f"releaseNotes: >-\n  {COMMUNITY_NOTE}\n\n\n",
+        "manifest release notes",
+    )
 
 
 def transform_exports(text):

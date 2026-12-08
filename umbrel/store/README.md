@@ -17,6 +17,12 @@ git clone https://github.com/Dojo-Open-Source-Project/umbrel-dojo-osp-store.git 
 
 ./umbrel/scripts/make-community-store.py ~/umbrel-dojo-osp-store
 
+# Lint it as an umbrel-apps app, which catches a port that collides with an
+# official app (it does not catch IP clashes or ports umbreld holds; see below).
+cp -r ~/umbrel-dojo-osp-store/dojo-osp-dojo ~/umbrel-apps/
+(cd ~/umbrel-apps && npm run lint:apps -- dojo-osp-dojo)
+rm -r ~/umbrel-apps/dojo-osp-dojo
+
 cd ~/umbrel-dojo-osp-store
 git add -A
 git commit -m "Dojo OSP: <what changed>"
@@ -62,15 +68,28 @@ producing a store that installs and then cannot talk to itself.
 
 Generated, never hand-edited:
 
-| | Official | Community |
-|---|---|---|
-| App id | `dojo` | `dojo-osp-dojo` |
-| App port | 3023 | 3025 |
-| Dojo API port | 3024 | 3026 |
-| nginx IP | 10.21.21.31 | 10.21.21.32 |
+| | `umbrel/dojo/` | Official store (umbrel-apps) | Community |
+|---|---|---|---|
+| App id | `dojo` | `dojo` | `dojo-osp-dojo` |
+| App port | 3023 | 3027 | 3036 |
+| Dojo API port | 3024 | 3028 | 3037 |
+| nginx IP | 10.21.21.31 | 10.21.21.34 | 10.21.21.35 |
 
-The ports and IP move so both can be installed on the same device — useful for
-comparing against the official app once it ships.
+The ports and IP move so the community app can be installed on the same device
+as the official one. Umbrel changed the official values during review, so the
+middle column is theirs, not something this repository generates.
+
+**These must not collide with anything else on the device.** Before changing
+them, check that no app in umbrel-apps claims them, and that umbreld does not
+listen on the port itself (it holds `127.0.0.1:3026`). The values used to be
+3025, 3026 and 10.21.21.32. All three collided: with Buzz, with umbreld and with
+Namecoin ElectrumX. On the API port that left nginx stuck in `Created` and the
+app failing to start.
+
+Moving the API port changes the LAN address wallets use
+(`http://<umbrel>:3037/v2/`), so a wallet paired over the local network has to
+be paired again. Wallets paired over Tor are not affected: the onion address and
+its hidden service stay the same.
 
 ## Data does not carry over
 
